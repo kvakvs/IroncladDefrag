@@ -529,3 +529,4 @@ Finished tasks from `.agents/01-plan.md`, one compact bullet each:
 - T114c Repeat read and write animations during long operations - `ActivityLayer` loops the original 400 ms pulses.
   `ExecutionFeed::takeActivity()` tracks starts and active transfers for `MapLiveUpdates`. MFT reads repeat between
   progress reports. `ActivityTest` and `ExecuteJobTest` cover timing, bounded updates and transfer lifetime.
+- T142b Bump minor version to 1.1.0 - updated the shared product version in CMakeLists.txt for the app, CLI and installer.
