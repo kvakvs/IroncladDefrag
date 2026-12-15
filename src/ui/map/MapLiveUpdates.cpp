@@ -77,6 +77,9 @@ namespace icd::ui {
 
     void MapLiveUpdates::stop() {
         ticker_.Stop();
+        if (feed_) {
+            map_.activity().finishRepeating();
+        }
         feed_.reset();
         base_.reset();
         pending_.clear();
@@ -90,7 +93,7 @@ namespace icd::ui {
         if (feed_ == nullptr) {
             return;
         }
-        pulseReads();
+        pulseMoves();
         std::vector<services::MoveRecord> moved = feed_->takeMoved();
         std::ranges::move(moved, std::back_inserter(pending_));
         if (auto now = feed_->takeVolumeNow(); now != nullptr) {
@@ -205,21 +208,44 @@ namespace icd::ui {
         pulseWrites(result.records);
     }
 
-    void MapLiveUpdates::pulseReads() {
-        const std::vector<services::BegunMove> begun = feed_->takeBegun();
+    void MapLiveUpdates::pulseMoves() {
+        const services::MoveActivity activity = feed_->takeActivity();
         const auto plan = feed_->plan();
-        if (begun.empty() || plan == nullptr) {
+        const auto active = finishing_ ? std::nullopt : activity.reading;
+        if (!active || !activity.begun.empty()) {
+            map_.activity().finishRepeating(); // The previous operation ended or gave way to a new one.
+        }
+        if (!plan) {
             return;
         }
         const auto now = core::AnimationClock::now();
-        for (const services::BegunMove& move : begun) {
-            if (move.move >= plan->moves.size()) {
-                continue;
+        for (const services::BegunMove& move : activity.begun) {
+            if (!active || move.move != active->move) {
+                pulseRead(*plan, move.move, std::max(now, move.at + readDelay), false);
             }
-            const auto sources = plan->sources(plan->moves[move.move]);
-            map_.activity().add(core::ActivityKind::Read, {sources.begin(), sources.end()},
-                                std::max(now, move.at + readDelay));
         }
+        if (!active) {
+            return;
+        }
+        const auto start = active->at + readDelay; // Keep the same phase across ticks and chunks.
+        pulseRead(*plan, active->move, start, true);
+        if (activity.writing.length != 0) {
+            map_.activity().add(
+                {.runs = {activity.writing}, .kind = core::ActivityKind::Write, .start = start, .repeating = true});
+        }
+    }
+
+    void MapLiveUpdates::pulseRead(const core::execute::ExecutionPlan& plan, std::uint32_t index,
+                                   std::chrono::steady_clock::time_point start, bool repeating) {
+        if (index >= plan.moves.size()) {
+            return;
+        }
+        const auto runs = plan.sources(plan.moves[index]);
+        const auto sources = runs.first(std::min(runs.size(), core::ActivityLayer::maxRunsPerPulse));
+        map_.activity().add({.runs = {sources.begin(), sources.end()},
+                             .kind = core::ActivityKind::Read,
+                             .start = start,
+                             .repeating = repeating});
     }
 
     void MapLiveUpdates::pulseWrites(const std::vector<services::MoveRecord>& records) {
@@ -229,7 +255,8 @@ namespace icd::ui {
         for (std::int64_t i = 0; i < count; ++i) {
             const services::MoveRecord& record = records[static_cast<std::size_t>(i)];
             if (record.clustersMoved != 0 && !record.runsAfter.empty()) {
-                map_.activity().add(core::ActivityKind::Write, lcnRuns(record), now + spread * i / count);
+                map_.activity().add(
+                    {.runs = lcnRuns(record), .kind = core::ActivityKind::Write, .start = now + spread * i / count});
             }
         }
     }

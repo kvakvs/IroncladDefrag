@@ -170,9 +170,9 @@ namespace icd::services {
         return std::exchange(moved_, {});
     }
 
-    std::vector<BegunMove> ExecutionFeed::takeBegun() {
+    MoveActivity ExecutionFeed::takeActivity() {
         const std::scoped_lock lock(mutex_);
-        return std::exchange(begun_, {});
+        return {std::exchange(activity_.begun, {}), activity_.reading, activity_.writing};
     }
 
     std::optional<ExecutionSummary> ExecutionFeed::summary() const {
@@ -225,8 +225,15 @@ namespace icd::services {
         ExecutionHooks h;
         h.onBegin = [this](std::uint32_t move) { begin(move); };
         h.onRecord = [this](const MoveRecord& r) { record(r); };
+        h.onTransfer = [this](core::ClusterRun target) {
+            const std::scoped_lock lock(mutex_);
+            activity_.writing = target;
+            activity_.reading = target.length != 0 ? std::optional(current_) : std::nullopt;
+        };
         h.onEvent = [this](std::string_view event) {
             const std::scoped_lock lock(mutex_);
+            activity_.reading.reset();
+            activity_.writing = {};
             addLine(runLine(std::string(event)));
         };
         return h;
@@ -235,14 +242,18 @@ namespace icd::services {
     void ExecutionFeed::begin(std::uint32_t move) {
         const std::scoped_lock lock(mutex_);
         counters_.currentFile = plan_ != nullptr ? pathOf(*plan_, move) : std::string();
-        if (begun_.size() >= maxBegun) {
-            begun_.erase(begun_.begin(), begun_.begin() + maxBegun / 2); // Nobody takes them: keep the newest.
+        auto& begun = activity_.begun;
+        if (begun.size() >= maxBegun) {
+            begun.erase(begun.begin(), begun.begin() + maxBegun / 2); // Nobody takes them: keep the newest.
         }
-        begun_.push_back({move, std::chrono::steady_clock::now()});
+        current_ = {move, std::chrono::steady_clock::now()};
+        begun.push_back(current_);
+        activity_.reading = current_;
     }
 
     void ExecutionFeed::record(const MoveRecord& r) {
         const std::scoped_lock lock(mutex_);
+        activity_.reading.reset();
         ExecutionCounters& c = counters_;
         ++c.finished;
         c.moved += r.outcome == MoveOutcome::Moved || r.outcome == MoveOutcome::AlreadyDone ? 1 : 0;
@@ -262,6 +273,8 @@ namespace icd::services {
 
     void ExecutionFeed::finish(const ExecutionOutcome& outcome) {
         const std::scoped_lock lock(mutex_);
+        activity_.reading.reset();
+        activity_.writing = {};
         ExecutionSummary s;
         s.refused = outcome.revalidation.refused;
         s.totals = outcome.report.totals;

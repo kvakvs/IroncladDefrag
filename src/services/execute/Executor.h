@@ -75,6 +75,7 @@ namespace icd::services {
     struct ExecutionHooks {
         std::function<void(std::uint32_t move)> onBegin; // Before a move touches the disk.
         std::function<void(const MoveRecord&)> onRecord; // After a move ended.
+        std::function<void(core::ClusterRun)> onTransfer; // Current move call's destination, empty between calls.
         std::function<void(std::string_view event)> onEvent; // "paused", "resumed", "cancelled".
     };
 

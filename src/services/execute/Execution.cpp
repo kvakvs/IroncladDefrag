@@ -70,6 +70,7 @@ namespace icd::services {
             ExecutionHooks out;
             out.onBegin = inOrder(pair.first.onBegin, pair.then.onBegin);
             out.onRecord = inOrder(pair.first.onRecord, pair.then.onRecord);
+            out.onTransfer = inOrder(pair.first.onTransfer, pair.then.onTransfer);
             out.onEvent = inOrder(pair.first.onEvent, pair.then.onEvent);
             return out;
         }

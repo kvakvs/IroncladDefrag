@@ -81,14 +81,26 @@ namespace icd::core {
         return out;
     }
 
+    std::optional<PulseLook> ActivityPulse::lookAt(AnimationClock::time_point now) const {
+        const auto elapsed = now - start;
+        return pulseLook(kind, repeating && now >= start ? elapsed % pulseDuration : elapsed);
+    }
+
     bool ActivityLayer::add(ActivityPulse pulse) {
         std::erase_if(pulse.runs, [](const ClusterRun& run) { return run.length == 0; });
         if (pulse.runs.empty()) {
             return false;
         }
+        if (pulse.repeating) {
+            std::erase_if(pulses_, [&](const ActivityPulse& old) { return old.repeating && old.kind == pulse.kind; });
+        }
         if (pulses_.size() >= maxPulses) {
             ++dropped_;
-            return false;
+            if (!pulse.repeating) {
+                return false;
+            }
+            // At most one other pulse repeats, so there is always a completed operation to displace.
+            pulses_.erase(std::ranges::find(pulses_, false, &ActivityPulse::repeating));
         }
         if (pulse.runs.size() > maxRunsPerPulse) {
             pulse.runs.resize(maxRunsPerPulse);
@@ -97,8 +109,21 @@ namespace icd::core {
         return true;
     }
 
+    void ActivityLayer::finishRepeating(AnimationClock::time_point now) {
+        for (ActivityPulse& pulse : pulses_) {
+            if (pulse.repeating && now > pulse.start) {
+                // An operation ending exactly on a boundary needs no extra cycle.
+                const auto elapsed = now - pulse.start - AnimationClock::duration{1};
+                pulse.start += pulseDuration * (elapsed / pulseDuration);
+            }
+            pulse.repeating = false;
+        }
+    }
+
     void ActivityLayer::prune(AnimationClock::time_point now) {
-        std::erase_if(pulses_, [now](const ActivityPulse& pulse) { return now - pulse.start >= pulseDuration; });
+        std::erase_if(pulses_, [now](const ActivityPulse& pulse) {
+            return !pulse.repeating && now - pulse.start >= pulseDuration;
+        });
     }
 
 } // namespace icd::core

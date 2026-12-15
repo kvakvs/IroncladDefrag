@@ -979,13 +979,16 @@ All analysis checks passed.
   every mode's own entries (`core::activityLegend()`, no counts), so they can be changed in any mode like any other
   color (per preset, saved with the custom colors). First the bars were drawn from the map's own tile pixels: at the
   whole-volume view a file's bar is a sliver of the same color as its neighbors and the pulse could not be seen.
-- Sources, never the disk I/O path: an execution's read pulse covers a move's sources when it begins
-  (`ExecutionFeed::takeBegun()`: moves stamped with the mover's time, taken by the live map's 250 ms tick and shown one
-  tick later, so they keep their real spacing); its write pulse covers the runs read back once the live map shows the
-  move there (so the pulse lands where the data now is), spread over the time until the next live update. An
-  analysis's read pulse covers the part of the MFT read since the last progress report ("Reading MFT" bytes done, as
-  a share mapped along $MFT's extents in the map shown, else from the MFT's first cluster). The fake drive list's
-  simulated execution pulses a file per item (read, then written in place 120 ms later).
+- Every 250 ms the live map takes new starts and samples ongoing work together (`ExecutionFeed::takeActivity()`).
+  Read pulses cover the move's sources, delayed one tick to preserve the spacing between starts. The mover reports
+  each call's destination through `ExecutionHooks::onTransfer`, including replacement targets. Windows moves data in
+  one call, so the map repeats both pulses during the call. The mover clears the target before any throttle wait.
+  A final write covers the runs read back when the map shows the move, spread over the time until the next update.
+- Analysis pulses the first MFT cluster during bootstrap, then the share read since the previous progress report,
+  mapped along $MFT's extents or from its first cluster. The pulse repeats until progress advances or the stage ends.
+  Simulated execution on the fake drive list pulses a file per item (read, then written in place 120 ms later).
+- Ongoing pulses repeat every 400 ms from their original start, one per kind. Updating the destination preserves
+  the phase. When work ends the current cycle finishes once. Ongoing work has priority if the layer fills up.
 - `core::ActivityLayer` keeps at most 256 pulses (16 runs each); more are dropped and counted (a run of tiny files
   begins hundreds of moves a second). `ui::MapActivity` owns the layer and an 8 ms timer while any pulse waits or
   shows; the canvas draws the bars after the grid (one brush fill per bar at the pulse's

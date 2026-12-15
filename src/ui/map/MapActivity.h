@@ -34,7 +34,10 @@ namespace icd::ui {
         MapActivity& operator=(const MapActivity&) = delete;
 
         // Adds a pulse of runs read or written, starting at `start` (now or a little later); ignored while off.
-        void add(core::ActivityKind kind, std::vector<core::ClusterRun> runs, core::AnimationClock::time_point start);
+        void add(core::ActivityPulse pulse);
+
+        // Stop replaying the current operation while preserving its final frame sequence.
+        void finishRepeating() { layer_.finishRepeating(core::AnimationClock::now()); }
 
         // The View toggle: off drops every pulse.
         void setShown(bool shown);

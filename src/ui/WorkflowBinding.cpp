@@ -270,8 +270,11 @@ namespace icd::ui {
     }
 
     void WorkflowBinding::pulseActivity(const core::Progress& progress) {
-        if (activeKind_ == WorkflowJob::Analyze && progress.stage == "Reading MFT") {
-            pulseMftRead(progress);
+        if (activeKind_ == WorkflowJob::Analyze) {
+            widgets_.map.activity().finishRepeating();
+            if (progress.stage == "Reading MFT") {
+                pulseMftRead(progress);
+            }
         }
         else if (activeKind_ == WorkflowJob::Execute && services_.fakeDrives() && !execution_.active()) {
             pulseSimulatedMoves(progress);
@@ -279,12 +282,21 @@ namespace icd::ui {
     }
 
     void WorkflowBinding::pulseMftRead(const core::Progress& progress) {
-        if (progress.total == 0 || !drive_ || !drive_->layout.ntfs || drive_->layout.bytesPerCluster == 0) {
+        if (!drive_ || !drive_->layout.ntfs || drive_->layout.bytesPerCluster == 0) {
+            return;
+        }
+        const core::NtfsLayout& ntfs = *drive_->layout.ntfs;
+        if (progress.total == 0) {
+            // Bootstrap reads the first MFT record before the scan knows how much data it will read.
+            widgets_.map.activity().add({.runs = {{ntfs.mftStartLcn, 1}},
+                                         .kind = core::ActivityKind::Read,
+                                         .start = core::AnimationClock::now(),
+                                         .repeating = true});
+            mftReadFraction_ = 0.0;
             return;
         }
         const double read = static_cast<double>(progress.done) / static_cast<double>(progress.total);
         const double from = read < mftReadFraction_ ? 0.0 : mftReadFraction_; // A second round starts again.
-        const core::NtfsLayout& ntfs = *drive_->layout.ntfs;
         widgets_.map.pulseMftRead({ntfs.mftStartLcn, ntfs.mftValidDataLength / drive_->layout.bytesPerCluster},
                                   {.from = from, .to = read});
         mftReadFraction_ = read;
@@ -821,6 +833,7 @@ namespace icd::ui {
         activeJob_.reset();
         activeKind_ = WorkflowJob::None;
         pause_.reset();
+        widgets_.map.activity().finishRepeating();
         widgets_.map.activity().setPaused(false); // A run cancelled while paused leaves the pulses off otherwise.
         trimOutput_.reset();
         completeJob(job, payload.result);

@@ -71,11 +71,11 @@ namespace icd::services { namespace {
         EXPECT_TRUE(std::ranges::none_of(
             lines, [](const ExecutionLogLine& l) { return l.at == std::chrono::system_clock::time_point{}; }));
 
-        const auto begun = feed.takeBegun(); // Every move ran, so each began once, in order, with its time.
+        const auto begun = feed.takeActivity().begun; // Every move ran, so each began once, in order, with its time.
         ASSERT_EQ(begun.size(), revalidation.replay.kept.size());
         EXPECT_TRUE(std::ranges::equal(begun, revalidation.replay.kept, {}, &BegunMove::move));
         EXPECT_TRUE(std::ranges::is_sorted(begun, {}, &BegunMove::at));
-        EXPECT_TRUE(feed.takeBegun().empty());
+        EXPECT_TRUE(feed.takeActivity().begun.empty());
 
         const auto moved = feed.takeMoved();
         const auto withClusters =
@@ -100,6 +100,31 @@ namespace icd::services { namespace {
         EXPECT_TRUE(std::ranges::any_of(end, [](const ExecutionLogLine& l) {
             return l.result == "run" && l.details == "execution log: run.jsonl";
         }));
+    }
+
+    // The map sees a transfer on every poll until the call returns, even after it takes the move's start.
+    TEST(ExecutionFeed, ReportsActiveTransferUntilItEnds) {
+        const testing::PlannedBed b = testing::plannedBed(21, core::strategy::Effort::Moderate);
+        SimDevice device(*b.volume);
+        ExecutionFeed feed;
+        feed.setPlan(b.plan);
+        device.beforeCall = [&](std::uint64_t, const core::execute::MoveCall& call) {
+            const auto first = feed.takeActivity();
+            const auto again = feed.takeActivity();
+            ASSERT_TRUE(first.reading);
+            ASSERT_TRUE(again.reading);
+            EXPECT_EQ(first.reading->move, 0U);
+            EXPECT_EQ(again.reading->at, first.reading->at);
+            EXPECT_TRUE(again.begun.empty());
+            EXPECT_EQ(again.writing, (core::ClusterRun{call.to, call.allocated}));
+        };
+        const std::vector<std::uint32_t> order{0};
+        const auto report =
+            executePlan(*b.plan, order, device, {.chunkBytes = 4096}, {.token = {}, .hooks = feed.hooks()});
+        EXPECT_GT(report.totals.clustersMoved, 0U);
+        const auto ended = feed.takeActivity();
+        EXPECT_FALSE(ended.reading);
+        EXPECT_EQ(ended.writing.length, 0U);
     }
 
     // Past maxLines the feed only counts, and the end points to the execution log for the rest.

@@ -526,3 +526,6 @@ Finished tasks from `.agents/01-plan.md`, one compact bullet each:
   via `/deploy` with downloads before site), `deploy/record-release.ps1` (installer fields and `.sha256` into
   `website/data/releases.json`, refuses dirty builds), site `/releases/` (every version newest first, size, SHA-256,
   changelog in `<details>`), Download buttons on the newest installer. 1.0.0 recorded as build `218867e`.
+- T114c Repeat read and write animations during long operations - `ActivityLayer` loops the original 400 ms pulses.
+  `ExecutionFeed::takeActivity()` tracks starts and active transfers for `MapLiveUpdates`. MFT reads repeat between
+  progress reports. `ActivityTest` and `ExecuteJobTest` cover timing, bounded updates and transfer lifetime.

@@ -41,6 +41,50 @@ namespace icd::core { namespace {
         EXPECT_NEAR(landed->opacity, 0.5, 0.002);
     }
 
+    // Slow operations keep the original curve and phase across delayed frames, then finish the last cycle once.
+    TEST(Activity, ReplaysOnlyWhileActive) {
+        const AnimationClock::time_point start{};
+        ActivityLayer layer;
+        for (auto kind : {ActivityKind::Read, ActivityKind::Write}) {
+            ASSERT_TRUE(layer.add({.runs = {{4, 1}}, .kind = kind, .start = start, .repeating = true}));
+        }
+        layer.prune(start + 2100ms);
+        ASSERT_EQ(layer.pulses().size(), 2U);
+        for (const ActivityPulse& pulse : layer.pulses()) {
+            EXPECT_FALSE(pulse.lookAt(start - 400ms));
+            const auto replay = pulse.lookAt(start + 2100ms);
+            ASSERT_TRUE(replay);
+            const auto first = pulseLook(pulse.kind, 100ms);
+            EXPECT_DOUBLE_EQ(replay->height, first->height);
+            EXPECT_DOUBLE_EQ(replay->opacity, first->opacity);
+        }
+        layer.finishRepeating(start + 2100ms);
+        EXPECT_TRUE(layer.pulses().front().lookAt(start + 2399ms));
+        layer.prune(start + 2400ms);
+        EXPECT_TRUE(layer.empty());
+    }
+
+    // Updating a transfer replaces the target in place and stopping on a boundary starts no extra cycle.
+    TEST(Activity, RepeatingPulseTracksCurrentTarget) {
+        ActivityLayer layer;
+        const AnimationClock::time_point start{};
+        for (Lcn i = 0; i < ActivityLayer::maxPulses; ++i) {
+            ASSERT_TRUE(layer.add({.runs = {{i, 1}}, .start = start}));
+        }
+        for (Lcn target : {42U, 55U}) {
+            ASSERT_TRUE(
+                layer.add({.runs = {{target, 10}}, .kind = ActivityKind::Write, .start = start, .repeating = true}));
+        }
+        EXPECT_EQ(layer.dropped(), 1U);
+        layer.prune(start + 400ms);
+        ASSERT_EQ(layer.pulses().size(), 1U);
+        EXPECT_EQ(layer.pulses().front().runs.front().start, 55U);
+        EXPECT_TRUE(layer.pulses().front().lookAt(start + 400ms));
+        layer.finishRepeating(start + 800ms);
+        layer.prune(start + 800ms);
+        EXPECT_TRUE(layer.empty());
+    }
+
     // Reads and writes get their own colors in every preset, so source and destination are told apart; the user's
     // colors replace them, and the legend lists both under their scheme keys.
     TEST(Activity, ReadsAndWritesHaveTheirOwnColors) {

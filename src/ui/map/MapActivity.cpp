@@ -73,9 +73,8 @@ namespace icd::ui {
 
     MapActivity::~MapActivity() { timer_.Stop(); }
 
-    void MapActivity::add(core::ActivityKind kind, std::vector<core::ClusterRun> runs,
-                          core::AnimationClock::time_point start) {
-        if (!shown_ || paused_ || !layer_.add({.runs = std::move(runs), .kind = kind, .start = start})) {
+    void MapActivity::add(core::ActivityPulse pulse) {
+        if (!shown_ || paused_ || !layer_.add(std::move(pulse))) {
             return;
         }
         if (!timer_.IsRunning()) {
@@ -112,7 +111,7 @@ namespace icd::ui {
                            const BarPainter& paint) {
         bool drew = false;
         for (const core::ActivityPulse& pulse : layer_.pulses()) {
-            if (const std::optional<core::PulseLook> look = core::pulseLook(pulse.kind, now - pulse.start); look) {
+            if (const auto look = pulse.lookAt(now); look) {
                 drew = drawPulse(pulse, *look, world, view, paint) || drew; // Without a look: not started, or over.
             }
         }

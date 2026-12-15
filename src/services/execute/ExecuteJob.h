@@ -60,6 +60,13 @@ namespace icd::services {
         std::chrono::steady_clock::time_point at{}; // When it began.
     };
 
+    // One consistent view of the moves to pulse, including a slow operation across successive UI ticks.
+    struct MoveActivity {
+        std::vector<BegunMove> begun; // New moves, including those that already ended between ticks.
+        std::optional<BegunMove> reading; // Opening a file or transferring its data.
+        core::ClusterRun writing; // Actual destination of the transfer in progress, empty otherwise.
+    };
+
     // A line of the Log tab: a file that did not move as planned, or a line about the whole run.
     struct ExecutionLogLine {
         std::string file; // The file's path; empty for a line about the run.
@@ -122,8 +129,8 @@ namespace icd::services {
         // Moves that moved clusters since the last call, with the runs read back (the live map applies them).
         [[nodiscard]] std::vector<MoveRecord> takeMoved();
 
-        // Moves begun since the last call, oldest first (at most maxBegun).
-        [[nodiscard]] std::vector<BegunMove> takeBegun();
+        // Takes new starts (at most maxBegun) and samples ongoing I/O without consuming it.
+        [[nodiscard]] MoveActivity takeActivity();
 
         // How the run ended; nullopt while it runs (and after a failure before the end).
         [[nodiscard]] std::optional<ExecutionSummary> summary() const;
@@ -161,7 +168,8 @@ namespace icd::services {
         std::size_t linesAdded_ = 0; // Lines added this run (taken or not), for the cap.
         std::size_t linesOver_ = 0; // Lines past the cap.
         std::vector<MoveRecord> moved_; // Moves with moved clusters not taken yet.
-        std::vector<BegunMove> begun_; // Moves begun, not taken yet.
+        MoveActivity activity_; // New moves and the operation the map should keep pulsing.
+        BegunMove current_; // Retains the move's start across chunks and throttle waits.
         std::optional<ExecutionSummary> summary_; // How the run ended.
         std::shared_ptr<const core::Snapshot> volumeNow_; // A copy of revalidation's snapshot, until taken.
     };

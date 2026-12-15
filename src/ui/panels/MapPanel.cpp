@@ -358,8 +358,10 @@ namespace icd::ui {
         const auto at = [total](double fraction) {
             return static_cast<core::ClusterCount>(std::clamp(fraction, 0.0, 1.0) * static_cast<double>(total));
         };
-        canvas_->activity().add(core::ActivityKind::Read, core::runsBetween(runs, {at(read.from), at(read.to)}),
-                                core::AnimationClock::now());
+        canvas_->activity().add({.runs = core::runsBetween(runs, {at(read.from), at(read.to)}),
+                                 .kind = core::ActivityKind::Read,
+                                 .start = core::AnimationClock::now(),
+                                 .repeating = read.to < 1.0});
     }
 
     void MapPanel::pulseSimulatedMove(std::size_t index) {
@@ -376,8 +378,8 @@ namespace icd::ui {
         }
         constexpr std::chrono::milliseconds moveTime{120}; // Read, then written (in place: nothing moves).
         const auto now = core::AnimationClock::now();
-        canvas_->activity().add(core::ActivityKind::Read, runs, now);
-        canvas_->activity().add(core::ActivityKind::Write, std::move(runs), now + moveTime);
+        canvas_->activity().add({.runs = runs, .kind = core::ActivityKind::Read, .start = now});
+        canvas_->activity().add({.runs = std::move(runs), .kind = core::ActivityKind::Write, .start = now + moveTime});
     }
 
     bool MapPanel::handleViewCommand(int id) { return handleDisplayCommand(id) || handleNavigationCommand(id); }

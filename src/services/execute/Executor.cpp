@@ -264,6 +264,19 @@ namespace icd::services {
             // The device.
             [[nodiscard]] MoveDevice& device() { return device_; }
 
+            // Expose the destination only while NTFS is moving the data, including any replacement target.
+            platform::MoveCallResult transfer(MovableFile& file, const MoveCall& call) const {
+                const auto& notify = controls_.hooks.onTransfer;
+                if (notify) {
+                    notify({call.to, call.allocated});
+                }
+                const auto result = file.move(call);
+                if (notify) {
+                    notify({});
+                }
+                return result;
+            }
+
             // Largest call in clusters.
             [[nodiscard]] ClusterCount chunkClusters() const { return chunkClusters_; }
 
@@ -570,11 +583,11 @@ namespace icd::services {
         }
 
         platform::MoveCallResult MoveAttempt::callWithRetries(const MoveCall& call) {
-            platform::MoveCallResult result = file_->move(call);
+            platform::MoveCallResult result = runner_.transfer(*file_, call);
             for (int attempt = 0; result.error == MoveError::Retry && attempt < runner_.options().transientRetries;
                  ++attempt) {
                 std::this_thread::sleep_for(std::chrono::milliseconds(50));
-                result = file_->move(call);
+                result = runner_.transfer(*file_, call);
             }
             return result;
         }

@@ -81,6 +81,10 @@ namespace icd::core {
         std::vector<ClusterRun> runs; // Where.
         ActivityKind kind = ActivityKind::Read; // Read or write.
         AnimationClock::time_point start{}; // When it starts.
+        bool repeating = false; // Replay this pulse while the operation is in progress.
+
+        // Keeps an ongoing pulse in phase even if a frame skips one or more cycles.
+        [[nodiscard]] std::optional<PulseLook> lookAt(AnimationClock::time_point now) const;
     };
 
     // The pulses waiting or showing, bounded so a burst of tiny moves cannot pile up work for every frame. UI thread
@@ -93,8 +97,11 @@ namespace icd::core {
         // Most runs a pulse keeps (a file in thousands of fragments shows its first ones).
         static constexpr std::size_t maxRunsPerPulse = 16;
 
-        // Adds a pulse; false when it was dropped (full, or nothing to show).
+        // Adds a pulse or updates the ongoing pulse of its kind. Ongoing work takes priority over old pulses.
         bool add(ActivityPulse pulse);
+
+        // Let the current cycle finish without starting another when the operation ends.
+        void finishRepeating(AnimationClock::time_point now);
 
         // Forgets pulses that are over by `now`.
         void prune(AnimationClock::time_point now);
